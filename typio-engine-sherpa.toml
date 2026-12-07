@@ -5,12 +5,17 @@ display_name = "Sherpa-ONNX"
 description = "Voice input engine powered by sherpa-onnx."
 author = "Typio"
 icon = "typio-sherpa-symbolic"
-language = "und"
 languages = ["mul"]
 command = "./target/release/typio-engine-sherpa"
 args = []
 required = ["voice_input"]
 optional = ["punctuation"]
+
+[sandbox]
+# `setup` currently downloads the SenseVoice model archive into a tempdir via curl.
+# Keep network + /tmp explicitly declared until model acquisition moves to typio-control.
+network = true
+write_paths = ["/tmp"]
 
 [assets.model]
 id = "sensevoice-small-int8"

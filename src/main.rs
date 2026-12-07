@@ -566,7 +566,7 @@ fn handle(engine: &mut Engine, request: Request) -> Vec<ReplyRecord> {
         Request::CommitCandidate { .. } => vec![ReplyRecord::Error(
             "candidate commits are not supported by a voice engine".to_string(),
         )],
-        Request::Shutdown => vec![ReplyRecord::Ok],
+        Request::Shutdown | Request::Cancel(_) => vec![ReplyRecord::Ok],
     }
 }
 

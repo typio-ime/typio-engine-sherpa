@@ -342,10 +342,11 @@ checksum = "5d99f8c9a7727884afe522e9bd5edbfc91a3312b36a77b5fb8926e4c31a41801"
 [[package]]
 name = "typio-engine-protocol"
 version = "0.1.0"
+source = "git+https://github.com/typio-ime/typio?tag=v0.6.12#3160b599574127c6ebdc321e0f601cb7278a5188"
 
 [[package]]
 name = "typio-engine-sherpa"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "libc",
  "sherpa-onnx-sys",

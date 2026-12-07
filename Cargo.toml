@@ -1,6 +1,6 @@
 [package]
 name = "typio-engine-sherpa"
-version = "0.5.1"
+version = "0.5.2"
 description = "Sherpa-ONNX speech-to-text engine for Typio"
 edition = "2024"
 authors = ["Typio Contributors"]
@@ -21,7 +21,7 @@ native = ["dep:sherpa-onnx-sys"]
 libc = "0.2"
 tempfile = "3"
 toml_edit = "0.22"
-typio-engine-protocol = { path = "../../typio/crates/typio-engine-protocol" }
+typio-engine-protocol = { git = "https://github.com/typio-ime/typio", tag = "v0.6.12" }
 sherpa-onnx-sys = { path = "sherpa-onnx-sys", optional = true }
 
 [dev-dependencies]
