@@ -7,9 +7,8 @@
 //!
 //! * **No in-process ABI.** The engine is a process; there is no `libtypio`
 //!   linkage and no `TypioEngineBaseOps` vtable. See ADR-0054.
-//! * **Availability is honest.** `Availability` reports `Ready` only when a
-//!   recognizer is actually loaded. A missing or unloadable model is reported as
-//!   `Unavailable` with a reason, never as `Ready` that then returns empty text.
+//! * Availability checks model discovery without loading weights. A failed
+//!   load is reported as `Failed` until setup or reload clears the error.
 //! * **Recognition failure is an error.** Silence, undecodable input, and a
 //!   missing model all produce `ReplyRecord::Error`. The engine never answers
 //!   `Text("")` to non-empty audio, because that is indistinguishable from an
@@ -326,10 +325,10 @@ impl Engine {
     /// Transcribe a wire payload, mapping every failure to a message.
     fn process_audio(&mut self, payload: &[u8]) -> Result<String, String> {
         let samples = self.decode_audio(payload)?;
-        let peak = samples.iter().fold(0.0f32, |acc, s| acc.max(s.abs()));
-        if !peak.is_finite() {
+        if samples.iter().any(|sample| !sample.is_finite()) {
             return Err("audio payload contains non-finite samples".to_string());
         }
+        let peak = samples.iter().fold(0.0f32, |acc, s| acc.max(s.abs()));
         if peak < 1.0e-4 {
             // Below the noise floor: there is genuinely nothing to recognise, and
             // saying so is more useful than returning an empty transcript.
@@ -404,6 +403,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // exec (see EngineSession::spawn), so it is a valid, exclusively owned stream.
     let mut channel = unsafe { File::from_raw_fd(ENGINE_PROTOCOL_FD) };
 
+    // Setup tools must not inherit the protocol channel.
+    if unsafe { libc::fcntl(channel.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } == -1 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+
     write_frame(
         &mut channel,
         &Frame::new(
@@ -434,6 +438,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let host_hello = HostHello::decode(&host_frame.payload)?;
 
+    if host_hello.engine != ENGINE_NAME || host_hello.kind != EngineKind::Voice {
+        return Err("host identity does not match sherpa-onnx".into());
+    }
     let mut engine = Engine {
         config_dir: PathBuf::from(&host_hello.config_dir),
         data_dir: PathBuf::from(&host_hello.data_dir),
@@ -670,11 +677,24 @@ mod tests {
     }
 
     #[test]
+    fn rejects_nan_even_when_other_samples_have_a_valid_peak() {
+        let mut engine = engine_with("/tmp");
+        let raw = [0.5_f32, f32::NAN]
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect::<Vec<_>>();
+        assert!(
+            engine
+                .process_audio(&raw)
+                .unwrap_err()
+                .contains("non-finite")
+        );
+    }
+
+    #[test]
     fn wait_for_frame_detects_timeout_and_readiness() {
         use std::io::Write;
-        use std::os::unix::net::UnixStream;
-
-        let (mut sender, receiver) = UnixStream::pair().expect("socketpair");
+        let (receiver, mut sender) = std::io::pipe().expect("pipe");
         let fd = receiver.as_raw_fd();
 
         // No data sent: expires cleanly

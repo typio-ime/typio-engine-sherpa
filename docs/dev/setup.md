@@ -19,10 +19,10 @@ pkg-config --modversion sherpa-onnx
 ## Build
 
 ```sh
-cargo build --release
+cargo build --locked --release
 ```
 
-This produces `target/release/typio-engine-sherpa`, the path the manifest names.
+This produces `target/release/typio-engine-sherpa`, the release binary resolved from the manifest.
 
 ## Test
 
@@ -46,7 +46,9 @@ FFI at all.
 Typio's engine gate is black-box and lives in the host repository:
 
 ```sh
-typio-engine-check ./typio-engine-sherpa.toml
+scripts/install-sensevoice-model.sh -d ./models -s ./en.wav
+ffmpeg -i en.wav -ar 16000 -ac 1 -f f32le en.f32
+typio-engine-check ./typio-engine-sherpa.toml --model-dir ./models/sherpa-onnx-* --audio-f32 en.f32
 ```
 
 It starts the engine in an isolated process, performs the handshake, and — for an

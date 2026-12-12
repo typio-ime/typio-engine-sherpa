@@ -1,6 +1,6 @@
 # typio-engine-sherpa
 
-A speech-to-text voice engine for [Typio](https://github.com/ming2k/typio),
+A speech-to-text voice engine for [Typio](https://github.com/typio-ime/typio),
 powered by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). It is an
 out-of-process worker: the host starts `typio-engine-sherpa` from the
 `typio-engine-sherpa.toml` manifest, feeds it microphone audio, and the engine
@@ -18,7 +18,7 @@ one supported.
 ## Quick start
 
 ```sh
-cargo build --release
+cargo build --locked --release
 ```
 
 Prerequisites: `pkg-config`, `libclang` (for `bindgen`), and the sherpa-onnx C
@@ -29,7 +29,9 @@ API installed so that `pkg-config --exists sherpa-onnx` succeeds and
 You can then check the engine against Typio's black-box conformance gate:
 
 ```sh
-typio-engine-check ./typio-engine-sherpa.toml
+scripts/install-sensevoice-model.sh -d ./models -s ./en.wav
+ffmpeg -i en.wav -ar 16000 -ac 1 -f f32le en.f32
+typio-engine-check ./typio-engine-sherpa.toml --model-dir ./models/sherpa-onnx-* --audio-f32 en.f32
 ```
 
 `cargo test --no-default-features` runs the model-discovery, wire-decoding, and
@@ -49,7 +51,7 @@ Or install manually or via script:
 
 ## Configuration
 
-The engine reads two keys from the host config; both are optional. See
+The engine reads three keys from the host config; all are optional. See
 [docs/reference/configuration.md](docs/reference/configuration.md) for the full
 reference, including the model-detection rules and fixed runtime parameters.
 

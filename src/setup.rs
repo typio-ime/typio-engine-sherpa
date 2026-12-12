@@ -100,7 +100,11 @@ impl SetupManager {
                     }
                 }
             })
-            .map_err(|e| format!("failed to spawn background setup thread: {e}"))?;
+            .map_err(|e| {
+                let message = format!("failed to spawn background setup thread: {e}");
+                *status_lock = SetupStatus::Failed(message.clone());
+                message
+            })?;
 
         if let Ok(mut worker_lock) = self.worker.lock() {
             *worker_lock = Some(handle);
@@ -120,9 +124,10 @@ fn run_setup_pipeline(data_dir: &Path, status: &Arc<RwLock<SetupStatus>>) -> Res
         return Ok(());
     }
 
+    std::fs::create_dir_all(&base_dir).map_err(|e| e.to_string())?;
     let temp_dir = tempfile::Builder::new()
         .prefix("typio-sherpa-setup-")
-        .tempdir()
+        .tempdir_in(&base_dir)
         .map_err(|e| format!("failed to create temp directory: {e}"))?;
 
     let archive_path = temp_dir
@@ -131,14 +136,9 @@ fn run_setup_pipeline(data_dir: &Path, status: &Arc<RwLock<SetupStatus>>) -> Res
 
     eprintln!("[sherpa-onnx] downloading default model from {DEFAULT_MODEL_URL}...");
     let curl_status = Command::new("curl")
-        .args([
-            "-fSL",
-            "--retry",
-            "3",
-            "-o",
-            archive_path.to_str().unwrap(),
-            DEFAULT_MODEL_URL,
-        ])
+        .args(["-fSL", "--retry", "3", "--max-time", "300", "-o"])
+        .arg(&archive_path)
+        .arg(DEFAULT_MODEL_URL)
         .status()
         .map_err(|e| format!("curl invocation failed: {e}. Is curl installed?"))?;
 
@@ -150,28 +150,24 @@ fn run_setup_pipeline(data_dir: &Path, status: &Arc<RwLock<SetupStatus>>) -> Res
         *lock = SetupStatus::Extracting;
     }
 
-    // SHA-256 integrity check.
-    if let Ok(output) = Command::new("sha256sum").arg(&archive_path).output()
-        && output.status.success()
+    let output = Command::new("sha256sum")
+        .arg(&archive_path)
+        .output()
+        .map_err(|e| format!("cannot verify model archive: {e}"))?;
+    if !output.status.success()
+        || String::from_utf8_lossy(&output.stdout)
+            .split_whitespace()
+            .next()
+            != Some(DEFAULT_MODEL_SHA256)
     {
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let calculated_hash = stdout.split_whitespace().next().unwrap_or("");
-        if calculated_hash != DEFAULT_MODEL_SHA256 {
-            return Err(format!(
-                "SHA-256 mismatch! Expected {DEFAULT_MODEL_SHA256}, got {calculated_hash}"
-            ));
-        }
-        eprintln!("[sherpa-onnx] SHA-256 integrity verified successfully.");
+        return Err("model archive SHA-256 verification failed".into());
     }
 
-    eprintln!("[sherpa-onnx] extracting model archive...");
     let tar_status = Command::new("tar")
-        .args([
-            "xf",
-            archive_path.to_str().unwrap(),
-            "-C",
-            temp_dir.path().to_str().unwrap(),
-        ])
+        .arg("xf")
+        .arg(&archive_path)
+        .arg("-C")
+        .arg(temp_dir.path())
         .status()
         .map_err(|e| format!("tar invocation failed: {e}. Is tar installed?"))?;
 

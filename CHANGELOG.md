@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.3] - 2026-12-12
+
+### Changed
+
+- Install the worker in Typio's libexec directory and use the same bare command in the development and installed manifests.
+- Verify the model checksum before extraction, stage setup under the engine data directory and reject nonfinite audio. Exercise native inference on recorded speech in CI.
+
 ## v0.5.1 - 2026-11-01
 
 ### Added

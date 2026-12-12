@@ -15,8 +15,6 @@ env:
   # Pinned sherpa-onnx revision. The sys crate's allowlist is the contract; when
   # this moves, re-check that every name in sherpa-onnx-sys/build.rs still exists.
   SHERPA_ONNX_REF: 7fc2ea7725425d2df7516fdc17e6abe6bd9518d7
-  PKG_CONFIG_PATH: ${{ runner.temp }}/sherpa/lib/pkgconfig
-  LD_LIBRARY_PATH: ${{ runner.temp }}/sherpa/lib
 
 jobs:
   # The pure-logic gate. No sherpa-onnx, no bindgen, no native library: this is
@@ -32,10 +30,10 @@ jobs:
         run: cargo fmt -- --check
 
       - name: Test without the native backend
-        run: cargo test --no-default-features
+        run: cargo test --locked --no-default-features
 
       - name: Lint without the native backend
-        run: cargo clippy --no-default-features --all-targets -- -D warnings
+        run: cargo clippy --locked --no-default-features --all-targets -- -D warnings
 
   # The shipped configuration: links the pinned sherpa-onnx C API and proves the
   # engine actually transcribes through Typio's black-box conformance gate.
@@ -49,13 +47,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake pkg-config libclang-dev
-
-      - name: Checkout Typio
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ github.repository_owner }}/typio
-          path: _typio
+            build-essential cmake pkg-config libclang-dev ffmpeg
 
       - name: Checkout sherpa-onnx
         uses: actions/checkout@v4
@@ -68,7 +60,7 @@ jobs:
         run: |
           cmake -S _sherpa_onnx -B _sherpa_onnx/build \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="${{ runner.temp }}/sherpa" \
+            -DCMAKE_INSTALL_PREFIX=/usr/local \
             -DBUILD_SHARED_LIBS=ON \
             -DSHERPA_ONNX_ENABLE_C_API=ON \
             -DSHERPA_ONNX_ENABLE_BINARY=OFF \
@@ -79,36 +71,29 @@ jobs:
             -DSHERPA_ONNX_ENABLE_TTS=OFF \
             -DSHERPA_ONNX_ENABLE_SPEAKER_DIARIZATION=OFF \
             -DSHERPA_ONNX_BUILD_C_API_EXAMPLES=OFF
-          cmake --build _sherpa_onnx/build --target install --parallel 2
+          cmake --build _sherpa_onnx/build --parallel 2
+          sudo cmake --install _sherpa_onnx/build
+          sudo ldconfig
 
-      - name: Build the engine
-        run: cargo build --release
+      - name: Check and build the worker
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked --all-targets
+          cargo build --release --locked
 
-      - name: Lint the shipped configuration
-        run: cargo clippy --all-targets -- -D warnings
+      - name: Check out Typio
+        uses: actions/checkout@v4
+        with:
+          repository: typio-ime/typio
+          path: _typio
 
-      # The recorded defect was a green conformance gate over a stub. The gate is
-      # black-box and lives in the host repo, so it is the authority here.
       - name: Build the conformance checker
-        run: cargo build --release -p typio-engine-check --manifest-path _typio/Cargo.toml
+        run: cargo build --locked --release -p typio-engine-check --manifest-path _typio/Cargo.toml
 
-      - name: Install a model and prove the engine transcribes
+      - name: Validate the downloaded model on recorded speech
         run: |
-          ./scripts/install-sensevoice-model.sh -d "${{ runner.temp }}/data/typio/sherpa-onnx"
-          XDG_DATA_HOME="${{ runner.temp }}/data" \
-            ./_typio/target/release/typio-engine-check ./typio-engine-sherpa.toml \
-              --only protocol,behavior
-
-  install-layout:
-    name: Installed layout
-    runs-on: ubuntu-24.04
-    needs: native
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Check the packaged resources exist
-        run: |
-          test -f typio-engine-sherpa.toml
-          test -f data/icons/hicolor/scalable/apps/typio-sherpa-symbolic.svg
-          # The manifest must point at a Cargo-built binary, not a meson target.
-          grep -q '^command = "./target/release/typio-engine-sherpa"$' typio-engine-sherpa.toml
+          ./scripts/install-sensevoice-model.sh -d "$RUNNER_TEMP/model" -s "$RUNNER_TEMP/en.wav"
+          ffmpeg -loglevel error -i "$RUNNER_TEMP/en.wav" -ar 16000 -ac 1 -f f32le "$RUNNER_TEMP/en.f32"
+          ./_typio/target/release/typio-engine-check ./typio-engine-sherpa.toml \
+            --model-dir "$RUNNER_TEMP"/model/sherpa-onnx-* --audio-f32 "$RUNNER_TEMP/en.f32"
